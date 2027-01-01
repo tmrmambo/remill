@@ -129,23 +129,37 @@ jobs:
       - name: Provision DIA SDK import library expected by LLVM's CMake exports
         shell: pwsh
         run: |
-          $expected = "C:\Program Files (x86)\Microsoft Visual Studio\2019\Professional\DIA SDK\lib\amd64\diaguids.lib"
-          if (-not (Test-Path $expected)) {
-            $roots = @(
-              "C:\Program Files\Microsoft Visual Studio",
-              "C:\Program Files (x86)\Microsoft Visual Studio"
-            ) | Where-Object { Test-Path $_ }
-            $found = Get-ChildItem $roots -Recurse -Filter diaguids.lib -ErrorAction SilentlyContinue |
-              Select-Object -First 1
-            if (-not $found) {
-              Write-Error "diaguids.lib not found under Visual Studio installations"
-              exit 1
-            }
-            Write-Host "Using DIA SDK lib: $($found.FullName)"
-            New-Item -ItemType Directory -Force -Path (Split-Path $expected) | Out-Null
-            Copy-Item $found.FullName $expected -Force
+          $llvm = $env:LLVM_PATH
+          if (-not $llvm) { $llvm = "${{ runner.temp }}\llvm" }
+          $roots = @(
+            "C:\Program Files\Microsoft Visual Studio",
+            "C:\Program Files (x86)\Microsoft Visual Studio"
+          ) | Where-Object { Test-Path $_ }
+          $found = Get-ChildItem $roots -Recurse -Filter diaguids.lib -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if (-not $found) {
+            Write-Error "diaguids.lib not found under Visual Studio installations"
+            exit 1
           }
-          Test-Path $expected
+          Write-Host "Using DIA SDK lib: $($found.FullName)"
+          $refs = New-Object 'System.Collections.Generic.HashSet[string]'
+          Get-ChildItem "$llvm\lib\cmake" -Recurse -Filter *.cmake -ErrorAction SilentlyContinue | ForEach-Object {
+            $text = Get-Content $_.FullName -Raw
+            foreach ($m in [regex]::Matches($text, '[A-Za-z]:[^"\r\n]*?diaguids\.lib')) {
+              [void]$refs.Add(($m.Value -replace '/', '\'))
+            }
+          }
+          if ($refs.Count -eq 0) {
+            [void]$refs.Add("C:\Program Files (x86)\Microsoft Visual Studio\2019\Professional\DIA SDK\lib\amd64\diaguids.lib")
+          }
+          foreach ($p in $refs) {
+            if (-not (Test-Path $p)) {
+              New-Item -ItemType Directory -Force -Path (Split-Path $p) | Out-Null
+              Copy-Item $found.FullName $p -Force
+            }
+            Write-Host "Provisioned $p"
+            if (-not (Test-Path $p)) { exit 1 }
+          }
 
       - name: Configure Remill (clang-cl)
         shell: pwsh
@@ -179,6 +193,11 @@ jobs:
           & $lift.FullName --arch aarch64 --ir_out out.ll --address 0x400544 --bytes FD7BBFA90000009000601891FD030091B7FFFF97E0031F2AFD7BC1A8C0035FD6
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Content out.ll | Select-Object -First 60
+
+      - name: Smoke test adid AArch64 lift cases
+        shell: pwsh
+        run: |
+          python tests/adid_aarch64_lift.py
 
       - name: Upload Remill artifact
         uses: actions/upload-artifact@v7
