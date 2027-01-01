@@ -17,6 +17,7 @@
 #include <gflags/gflags.h>
 #include <glog/logging.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <sstream>
 #include <system_error>
@@ -597,18 +598,27 @@ namespace {
 using paths_t = std::vector<std::filesystem::path>;
 
 const paths_t &DefaultSemanticsSearchPaths() {
-  static const paths_t paths = {
-      REMILL_BUILD_SEMANTICS_DIR_X86,
-      REMILL_BUILD_SEMANTICS_DIR_AARCH32,
-      REMILL_BUILD_SEMANTICS_DIR_AARCH64,
-      REMILL_BUILD_SEMANTICS_DIR_SPARC32,
-      REMILL_BUILD_SEMANTICS_DIR_SPARC64,
-      REMILL_BUILD_SEMANTICS_DIR_PPC64_32ADDR,
-      REMILL_INSTALL_SEMANTICS_DIR,
-      "/usr/local/share/remill/" MAJOR_MINOR "/semantics",
-      "/usr/share/remill/" MAJOR_MINOR "/semantics",
-      "/share/remill/" MAJOR_MINOR "/semantics",
-  };
+  static const paths_t paths = [] {
+    paths_t out;
+    // Portable override: point at a directory containing <arch>.bc files
+    // (e.g. a downloaded Windows build artifact's share/remill/<ver>/semantics).
+    if (const char *env_dir = std::getenv("REMILL_SEMANTICS_DIR")) {
+      if (env_dir[0] != '\0') {
+        out.emplace_back(env_dir);
+      }
+    }
+    out.emplace_back(REMILL_BUILD_SEMANTICS_DIR_X86);
+    out.emplace_back(REMILL_BUILD_SEMANTICS_DIR_AARCH32);
+    out.emplace_back(REMILL_BUILD_SEMANTICS_DIR_AARCH64);
+    out.emplace_back(REMILL_BUILD_SEMANTICS_DIR_SPARC32);
+    out.emplace_back(REMILL_BUILD_SEMANTICS_DIR_SPARC64);
+    out.emplace_back(REMILL_BUILD_SEMANTICS_DIR_PPC64_32ADDR);
+    out.emplace_back(REMILL_INSTALL_SEMANTICS_DIR);
+    out.emplace_back("/usr/local/share/remill/" MAJOR_MINOR "/semantics");
+    out.emplace_back("/usr/share/remill/" MAJOR_MINOR "/semantics");
+    out.emplace_back("/share/remill/" MAJOR_MINOR "/semantics");
+    return out;
+  }();
   return paths;
 }
 

@@ -29,6 +29,13 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Cache LLVM 19.1.7 extracted
+        id: llvm-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/llvm
+          key: llvm-19.1.7-win64-msvc
+
       - name: Download and extract LLVM ${{ env.LLVM_VERSION }} (Windows MSVC)
         shell: pwsh
         run: |
@@ -70,6 +77,14 @@ jobs:
           python --version
           Get-ChildItem "$env:LLVM_PATH\bin" -Filter "clang*" | Select-Object Name
           Test-Path "$env:LLVM_PATH\lib\cmake\llvm\LLVMConfig.cmake"
+
+      - name: Cache dependencies build/install
+        uses: actions/cache@v4
+        with:
+          path: |
+            dependencies/build
+            dependencies/install
+          key: remill-win-deps-v1-${{ hashFiles('dependencies/**') }}
 
       - name: Configure dependencies (MSVC, external LLVM)
         shell: pwsh

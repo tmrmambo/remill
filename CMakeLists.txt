@@ -40,15 +40,30 @@ find_package(LLVM CONFIG REQUIRED)
 if(LLVM_LINK_LLVM_DYLIB)
   set(llvm_libs LLVM)
 else()
-  llvm_map_components_to_libnames(llvm_libs
+  # Build the component list from the targets actually shipped by LLVM.
+  # Official LLVM Windows binary packages may omit targets such as Sparc;
+  # referencing an omitted component makes llvm_map_components_to_libnames fail.
+  set(remill_llvm_components
     support core irreader
     bitreader bitwriter
     passes asmprinter
-    aarch64info aarch64desc aarch64codegen aarch64asmparser
-    armcodegen armasmparser
-    interpreter mcjit
-    x86info x86codegen x86asmparser
-    sparccodegen sparcasmparser)
+    interpreter mcjit)
+  if(LLVM_TARGETS_TO_BUILD MATCHES "AArch64")
+    list(APPEND remill_llvm_components
+      aarch64info aarch64desc aarch64codegen aarch64asmparser)
+  endif()
+  if(LLVM_TARGETS_TO_BUILD MATCHES "ARM")
+    list(APPEND remill_llvm_components armcodegen armasmparser)
+  endif()
+  if(LLVM_TARGETS_TO_BUILD MATCHES "X86")
+    list(APPEND remill_llvm_components
+      x86info x86codegen x86asmparser)
+  endif()
+  if(LLVM_TARGETS_TO_BUILD MATCHES "Sparc")
+    list(APPEND remill_llvm_components sparccodegen sparcasmparser)
+  endif()
+  message(STATUS "Remill LLVM components: ${remill_llvm_components}")
+  llvm_map_components_to_libnames(llvm_libs ${remill_llvm_components})
 endif()
 message(STATUS "LLVM Libraries: ${llvm_libs}")
 
