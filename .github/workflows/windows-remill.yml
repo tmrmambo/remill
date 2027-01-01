@@ -1,0 +1,113 @@
+name: Build Remill (Windows, AArch64 lift)
+
+on:
+  push:
+    branches: [ adid, master ]
+  workflow_dispatch:
+
+env:
+  LLVM_VERSION: '19'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout Remill repository
+        uses: actions/checkout@v5
+
+      - name: Setup MSVC dev environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Get CMake and Ninja
+        uses: lukka/get-cmake@latest
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install LLVM
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: ${{ env.LLVM_VERSION }}
+          directory: ${{ runner.temp }}/llvm
+
+      - name: Show toolchain
+        shell: pwsh
+        run: |
+          echo "LLVM_PATH=$env:LLVM_PATH"
+          where.exe cl
+          cl 2>&1 | Select-Object -First 1
+          where.exe clang-cl
+          clang-cl --version
+          where.exe clang++
+          where.exe llvm-link
+          clang++ --version
+          cmake --version
+          ninja --version
+          python --version
+
+      - name: Configure dependencies (MSVC, external LLVM)
+        shell: pwsh
+        run: |
+          $llvm = $env:LLVM_PATH
+          if (-not $llvm) { $llvm = "${{ runner.temp }}\llvm" }
+          cmake -G Ninja -S dependencies -B dependencies/build `
+            -DUSE_EXTERNAL_LLVM=ON `
+            -DENABLE_SLEIGH=ON `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=cl `
+            -DCMAKE_CXX_COMPILER=cl `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL `
+            "-DCMAKE_PREFIX_PATH:PATH=$llvm"
+
+      - name: Build dependencies
+        shell: pwsh
+        run: |
+          cmake --build dependencies/build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dependencies\install -ErrorAction SilentlyContinue | Select-Object Name
+
+      - name: Configure Remill (clang-cl)
+        shell: pwsh
+        run: |
+          cmake -G Ninja -B build `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=clang-cl `
+            -DCMAKE_CXX_COMPILER=clang-cl `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL `
+            -DREMILL_FETCH_SLEIGH=OFF `
+            "-DCMAKE_PREFIX_PATH:PATH=$PWD/dependencies/install" `
+            "-DCMAKE_INSTALL_PREFIX:PATH=$PWD/install"
+
+      - name: Build and install Remill
+        shell: pwsh
+        run: |
+          cmake --build build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem install\bin | Select-Object Name, Length
+          Get-ChildItem install\share\remill -Recurse -ErrorAction SilentlyContinue | Select-Object FullName, Length | Select-Object -First 20
+
+      - name: Smoke test AArch64 lift
+        shell: pwsh
+        run: |
+          $lift = Get-ChildItem install\bin\remill-lift*.exe | Select-Object -First 1
+          if (-not $lift) { throw "remill-lift executable not found" }
+          & $lift.FullName --arch aarch64 --ir_out out.ll --address 0x400544 --bytes FD7BBFA90000009000601891FD030091B7FFFF97E0031F2AFD7BC1A8C0035FD6
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content out.ll | Select-Object -First 60
+
+      - name: Upload Remill artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: remill-windows-llvm${{ env.LLVM_VERSION }}
+          path: |
+            install/bin/remill-lift*.exe
+            install/share/remill/**
+            tests/adid_aarch64_lift.py
+          if-no-files-found: warn
