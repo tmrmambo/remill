@@ -29,11 +29,30 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install LLVM
-        uses: KyleMayes/install-llvm-action@v2
-        with:
-          version: ${{ env.LLVM_VERSION }}
-          directory: ${{ runner.temp }}/llvm
+      - name: Download and extract LLVM ${{ env.LLVM_VERSION }} (Windows MSVC)
+        shell: pwsh
+        run: |
+          $ver = "19.1.7"
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$ver/clang%2Bllvm-$ver-x86_64-pc-windows-msvc.tar.xz"
+          $archive = "${{ runner.temp }}\llvm-$ver.tar.xz"
+          if (-not (Test-Path $archive)) {
+            curl.exe -L --retry 3 -o $archive $url
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $dest = "${{ runner.temp }}\llvm"
+          if (-not (Test-Path "$dest\clang+llvm-$ver-x86_64-pc-windows-msvc")) {
+            New-Item -ItemType Directory -Force -Path $dest | Out-Null
+            tar.exe -xf $archive -C $dest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $prefix = "$dest\clang+llvm-$ver-x86_64-pc-windows-msvc"
+          if (-not (Test-Path "$prefix\lib\cmake\llvm\LLVMConfig.cmake")) {
+            Write-Error "LLVMConfig.cmake not found under $prefix"
+            Get-ChildItem $prefix | Select-Object Name
+            exit 1
+          }
+          echo "LLVM_PATH=$prefix" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "$prefix\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Show toolchain
         shell: pwsh
@@ -49,6 +68,8 @@ jobs:
           cmake --version
           ninja --version
           python --version
+          Get-ChildItem "$env:LLVM_PATH\bin" -Filter "clang*" | Select-Object Name
+          Test-Path "$env:LLVM_PATH\lib\cmake\llvm\LLVMConfig.cmake"
 
       - name: Configure dependencies (MSVC, external LLVM)
         shell: pwsh
