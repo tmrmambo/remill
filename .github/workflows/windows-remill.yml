@@ -29,9 +29,9 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Cache LLVM 19.1.7 extracted
+      - name: Restore cached LLVM 19.1.7
         id: llvm-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/llvm
           key: llvm-19.1.7-win64-msvc
@@ -61,6 +61,13 @@ jobs:
           echo "LLVM_PATH=$prefix" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           echo "$prefix\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
+      - name: Save LLVM 19.1.7 cache
+        if: always() && steps.llvm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/llvm
+          key: llvm-19.1.7-win64-msvc
+
       - name: Show toolchain
         shell: pwsh
         run: |
@@ -78,8 +85,9 @@ jobs:
           Get-ChildItem "$env:LLVM_PATH\bin" -Filter "clang*" | Select-Object Name
           Test-Path "$env:LLVM_PATH\lib\cmake\llvm\LLVMConfig.cmake"
 
-      - name: Cache dependencies build/install
-        uses: actions/cache@v4
+      - name: Restore cached dependencies
+        id: deps-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             dependencies/build
@@ -106,6 +114,36 @@ jobs:
           cmake --build dependencies/build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem dependencies\install -ErrorAction SilentlyContinue | Select-Object Name
+
+      - name: Save dependencies cache
+        if: always() && steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            dependencies/build
+            dependencies/install
+          key: remill-win-deps-v1-${{ hashFiles('dependencies/**') }}
+
+      - name: Provision DIA SDK import library expected by LLVM's CMake exports
+        shell: pwsh
+        run: |
+          $expected = "C:\Program Files (x86)\Microsoft Visual Studio\2019\Professional\DIA SDK\lib\amd64\diaguids.lib"
+          if (-not (Test-Path $expected)) {
+            $roots = @(
+              "C:\Program Files\Microsoft Visual Studio",
+              "C:\Program Files (x86)\Microsoft Visual Studio"
+            ) | Where-Object { Test-Path $_ }
+            $found = Get-ChildItem $roots -Recurse -Filter diaguids.lib -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+            if (-not $found) {
+              Write-Error "diaguids.lib not found under Visual Studio installations"
+              exit 1
+            }
+            Write-Host "Using DIA SDK lib: $($found.FullName)"
+            New-Item -ItemType Directory -Force -Path (Split-Path $expected) | Out-Null
+            Copy-Item $found.FullName $expected -Force
+          }
+          Test-Path $expected
 
       - name: Configure Remill (clang-cl)
         shell: pwsh
