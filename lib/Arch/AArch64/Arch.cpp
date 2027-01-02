@@ -3787,8 +3787,12 @@ bool TryDecodeREV32_ASIMDMISC_R(const InstData &, Instruction &) {
 }
 
 // REV64  <Vd>.<T>, <Vn>.<T>
-bool TryDecodeREV64_ASIMDMISC_R(const InstData &, Instruction &) {
-  return false;
+bool TryDecodeREV64_ASIMDMISC_R(const InstData &data, Instruction &inst) {
+  if (data.size == 3) {
+    return false;  // `if size == '11' then UnallocatedEncoding();`
+  }
+  AddArrangementSpecifier(inst, data.Q ? 128 : 64, 8UL << data.size);
+  return TryDecodeRdW_Rn(data, inst, data.Q ? kRegQ : kRegD);
 }
 
 static void AddQArrangementSpecifier(const InstData &data, Instruction &inst,
@@ -4616,23 +4620,120 @@ bool TryDecodeUSHR_ASISDSHF_R(const InstData &data, Instruction &inst) {
 
 // USHR  <Vd>.<T>, <Vn>.<T>, #<shift>
 bool TryDecodeUSHR_ASIMDSHF_R(const InstData &data, Instruction &inst) {
-  return false;  // TODO remove this after adding semantics for vector version
-  if (((data.immh.uimm & 8) != 0) && !data.Q) {
+  uint64_t msb = 0;
+  if (!MostSignificantSetBit(data.immh.uimm, &msb)) {
+    return false;
+  }
+  const uint64_t esize = 8ULL << msb;
+  if (esize == 64 && !data.Q) {
     return false;  // `if immh<3>:Q == '10' then ReservedValue();`
   }
-  uint64_t esize = 0;
-  MostSignificantSetBit(data.immh.uimm, &esize);
-  esize = 8 << esize;
+  const uint64_t imm = (data.immh.uimm << 3) + data.immb.uimm;
+  if (imm < esize) {
+    return false;
+  }
+  const uint64_t shift = (esize * 2) - imm;
+  if (shift < 1 || shift > esize) {
+    return false;
+  }
+  AddArrangementSpecifier(inst, data.Q ? 128 : 64, esize);
+  AddRegOperand(inst, kActionWrite, data.Q ? kRegQ : kRegD, kUseAsValue,
+                data.Rd);
+  AddRegOperand(inst, kActionRead, data.Q ? kRegQ : kRegD, kUseAsValue,
+                data.Rn);
+  AddImmOperand(inst, shift);
+  return true;
+}
 
-  const uint64_t datasize = data.Q ? 128 : 64;
-  AddArrangementSpecifier(inst, datasize, esize);
+// SHL  <Vd>.<T>, <Vn>.<T>, #<shift>  (vector immediate shift; adid extension)
+bool TryDecodeAdidSHL_ASIMDSHF_R(const InstData &data, Instruction &inst) {
+  uint64_t msb = 0;
+  if (!MostSignificantSetBit(data.immh.uimm, &msb)) {
+    return false;
+  }
+  const uint64_t esize = 8ULL << msb;
+  if (esize == 64 && !data.Q) {
+    return false;  // `if immh<3>:Q == '10' then ReservedValue();`
+  }
+  const uint64_t imm = (data.immh.uimm << 3) + data.immb.uimm;
+  if (imm < esize) {
+    return false;
+  }
+  const uint64_t shift = imm - esize;
+  if (shift >= esize) {
+    return false;
+  }
+  AddArrangementSpecifier(inst, data.Q ? 128 : 64, esize);
+  AddRegOperand(inst, kActionWrite, data.Q ? kRegQ : kRegD, kUseAsValue,
+                data.Rd);
+  AddRegOperand(inst, kActionRead, data.Q ? kRegQ : kRegD, kUseAsValue,
+                data.Rn);
+  AddImmOperand(inst, shift);
+  return true;
+}
 
-  // AddArrangementSpecifier(inst, 128, 8UL << data.size);
-
-  uint64_t shift = (esize * 2) - ((data.immh.uimm << 3) + data.immb.uimm);
-  AddRegOperand(inst, kActionWrite, kRegV, kUseAsValue, data.Rd);
+// USHLL/USHLL2  <Vd>.<Ta>, <Vn>.<Tb>, #<shift>  (adid extension)
+bool TryDecodeAdidUSHLL_ASIMDSHF_L(const InstData &data, Instruction &inst) {
+  uint64_t msb = 0;
+  if (!MostSignificantSetBit(data.immh.uimm, &msb) || msb > 2) {
+    return false;  // source element size must be 8/16/32 bits
+  }
+  const uint64_t esize = 8ULL << msb;
+  const uint64_t imm = (data.immh.uimm << 3) + data.immb.uimm;
+  if (imm < esize) {
+    return false;
+  }
+  const uint64_t shift = imm - esize;
+  if (shift >= esize) {
+    return false;
+  }
+  if (data.Q) {
+    inst.function = "USHLL2_ASIMDSHF_L";
+  }
+  AddArrangementSpecifier(inst, 128, esize * 2);
+  AddRegOperand(inst, kActionWrite, kRegQ, kUseAsValue, data.Rd);
   AddRegOperand(inst, kActionRead, kRegV, kUseAsValue, data.Rn);
   AddImmOperand(inst, shift);
+  return true;
+}
+
+// XTN/XTN2  <Vd>.<Tb>, <Vn>.<Ta>  (adid extension)
+bool TryDecodeAdidXTN_ASIMDMISC_N(const InstData &data, Instruction &inst) {
+  if (data.size == 3) {
+    return false;  // UnallocatedEncoding
+  }
+  if (data.Q) {
+    inst.function = "XTN2_ASIMDMISC_N";
+  }
+  AddArrangementSpecifier(inst, 64, 8ULL << data.size);
+  AddRegOperand(inst, kActionReadWrite, kRegV, kUseAsValue, data.Rd);
+  AddRegOperand(inst, kActionRead, kRegV, kUseAsValue, data.Rn);
+  return true;
+}
+
+// MLA  <Vd>.<T>, <Vn>.<T>, <Vm>.<T>  (adid extension)
+bool TryDecodeAdidMLA_ASIMDSAME_ONLY(const InstData &data, Instruction &inst) {
+  if (data.size == 3 && !data.Q) {
+    return false;
+  }
+  AddArrangementSpecifier(inst, data.Q ? 128 : 64, 8ULL << data.size);
+  const RegClass rclass = data.Q ? kRegQ : kRegD;
+  AddRegOperand(inst, kActionReadWrite, rclass, kUseAsValue, data.Rd);
+  AddRegOperand(inst, kActionRead, rclass, kUseAsValue, data.Rn);
+  AddRegOperand(inst, kActionRead, rclass, kUseAsValue, data.Rm);
+  return true;
+}
+
+// USHL  <Vd>.<T>, <Vn>.<T>, <Vm>.<T>  (adid extension)
+bool TryDecodeAdidUSHL_ASIMDSAME_ONLY(const InstData &data, Instruction &inst) {
+  if (data.size == 3 && !data.Q) {
+    return false;
+  }
+  AddArrangementSpecifier(inst, data.Q ? 128 : 64, 8ULL << data.size);
+  const RegClass rclass = data.Q ? kRegQ : kRegD;
+  AddRegOperand(inst, kActionWrite, rclass, kUseAsValue, data.Rd);
+  AddRegOperand(inst, kActionRead, rclass, kUseAsValue, data.Rn);
+  AddRegOperand(inst, kActionRead, rclass, kUseAsValue, data.Rm);
   return true;
 }
 

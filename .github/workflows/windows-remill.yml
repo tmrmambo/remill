@@ -197,7 +197,7 @@ jobs:
       - name: Smoke test adid AArch64 lift cases
         shell: pwsh
         run: |
-          python tests/adid_aarch64_lift.py
+          python tests/adid_aarch64_lift.py --strict
 
       - name: Upload Remill artifact
         uses: actions/upload-artifact@v7

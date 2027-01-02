@@ -882,3 +882,237 @@ DEF_SEM(USHR_64B, V128W dst, V128W src, I64 shift) {
 }
 
 DEF_ISEL(USHR_ASISDSHF_R) = USHR_64B;
+
+// ---------------------------------------------------------------------------
+// Vector shift / narrow / widening / multiply-accumulate / reverse operations
+// used by adid's NEON instruction mix (SHL, USHR, USHLL/USHLL2, XTN/XTN2,
+// REV64, MLA, USHL).
+// ---------------------------------------------------------------------------
+
+namespace {
+
+#define MAKE_VEC_SHIFT_IMM(op, vecop, size) \
+  template <typename S, typename V> \
+  DEF_SEM(op##_##size, V128W dst, S src, I64 shift) { \
+    auto vec = UReadV##size(src); \
+    const uint##size##_t amount = static_cast<uint##size##_t>(Read(shift)); \
+    V res = {}; \
+    _Pragma("unroll") for (size_t i = 0, max_i = NumVectorElems(res); \
+                           i < max_i; ++i) { \
+      res.elems[i] = vecop(UExtractV##size(vec, i), amount); \
+    } \
+    UWriteV##size(dst, res); \
+    return memory; \
+  }
+
+MAKE_VEC_SHIFT_IMM(SHL, UShl, 8)
+MAKE_VEC_SHIFT_IMM(SHL, UShl, 16)
+MAKE_VEC_SHIFT_IMM(SHL, UShl, 32)
+MAKE_VEC_SHIFT_IMM(SHL, UShl, 64)
+MAKE_VEC_SHIFT_IMM(USHR, UShr, 8)
+MAKE_VEC_SHIFT_IMM(USHR, UShr, 16)
+MAKE_VEC_SHIFT_IMM(USHR, UShr, 32)
+MAKE_VEC_SHIFT_IMM(USHR, UShr, 64)
+
+#undef MAKE_VEC_SHIFT_IMM
+
+#define MAKE_USHL(size) \
+  template <typename S, typename V> \
+  DEF_SEM(USHL_##size, V128W dst, S src1, S src2) { \
+    auto vec1 = UReadV##size(src1); \
+    auto vec2 = SReadV##size(src2); \
+    using UT = uint##size##_t; \
+    using ST = int##size##_t; \
+    V res = {}; \
+    _Pragma("unroll") for (size_t i = 0, max_i = NumVectorElems(res); \
+                           i < max_i; ++i) { \
+      UT value = UExtractV##size(vec1, i); \
+      ST amt = SExtractV##size(vec2, i); \
+      UT result = 0; \
+      if (amt >= static_cast<ST>(size) || amt <= static_cast<ST>(-size)) { \
+        result = 0; \
+      } else if (amt >= 0) { \
+        result = UShl(value, static_cast<UT>(amt)); \
+      } else { \
+        const UT rshift = static_cast<UT>(UT(0) - static_cast<UT>(amt)); \
+        result = UShr(value, rshift); \
+      } \
+      res.elems[i] = result; \
+    } \
+    UWriteV##size(dst, res); \
+    return memory; \
+  }
+
+MAKE_USHL(8)
+MAKE_USHL(16)
+MAKE_USHL(32)
+MAKE_USHL(64)
+
+#undef MAKE_USHL
+
+#define MAKE_MLA(size) \
+  template <typename S, typename V> \
+  DEF_SEM(MLA_##size, V128W dst, S dst_src, S src1, S src2) { \
+    auto vec_d = UReadV##size(dst_src); \
+    auto vec1 = UReadV##size(src1); \
+    auto vec2 = UReadV##size(src2); \
+    V res = {}; \
+    _Pragma("unroll") for (size_t i = 0, max_i = NumVectorElems(res); \
+                           i < max_i; ++i) { \
+      res.elems[i] = UAdd(UExtractV##size(vec_d, i), \
+                          UMul(UExtractV##size(vec1, i), \
+                               UExtractV##size(vec2, i))); \
+    } \
+    UWriteV##size(dst, res); \
+    return memory; \
+  }
+
+MAKE_MLA(8)
+MAKE_MLA(16)
+MAKE_MLA(32)
+MAKE_MLA(64)
+
+#undef MAKE_MLA
+
+#define MAKE_REV64(size) \
+  template <typename S, typename V> \
+  DEF_SEM(REV64_##size, V128W dst, S src) { \
+    auto vec = UReadV##size(src); \
+    V res = {}; \
+    constexpr size_t elems_per_chunk = 64 / size; \
+    _Pragma("unroll") for (size_t i = 0, max_i = NumVectorElems(res); \
+                           i < max_i; ++i) { \
+      const size_t chunk = i / elems_per_chunk; \
+      const size_t within = i % elems_per_chunk; \
+      res.elems[i] = UExtractV##size( \
+          vec, chunk * elems_per_chunk + (elems_per_chunk - 1 - within)); \
+    } \
+    UWriteV##size(dst, res); \
+    return memory; \
+  }
+
+MAKE_REV64(8)
+MAKE_REV64(16)
+MAKE_REV64(32)
+MAKE_REV64(64)
+
+#undef MAKE_REV64
+
+#define MAKE_USHLL(src_bits, dst_bits, lanes, dst_vec) \
+  DEF_SEM(USHLL_##dst_bits, V128W dst, V128 src, I64 shift) { \
+    auto vec = UReadV##src_bits(src); \
+    const uint##dst_bits##_t amount = \
+        static_cast<uint##dst_bits##_t>(Read(shift)); \
+    dst_vec res = {}; \
+    _Pragma("unroll") for (size_t i = 0; i < lanes; ++i) { \
+      auto wide = static_cast<uint##dst_bits##_t>( \
+          UExtractV##src_bits(vec, i)); \
+      res.elems[i] = UShl(wide, amount); \
+    } \
+    UWriteV##dst_bits(dst, res); \
+    return memory; \
+  } \
+  DEF_SEM(USHLL2_##dst_bits, V128W dst, V128 src, I64 shift) { \
+    auto vec = UReadV##src_bits(src); \
+    const uint##dst_bits##_t amount = \
+        static_cast<uint##dst_bits##_t>(Read(shift)); \
+    dst_vec res = {}; \
+    _Pragma("unroll") for (size_t i = 0; i < lanes; ++i) { \
+      auto wide = static_cast<uint##dst_bits##_t>( \
+          UExtractV##src_bits(vec, lanes + i)); \
+      res.elems[i] = UShl(wide, amount); \
+    } \
+    UWriteV##dst_bits(dst, res); \
+    return memory; \
+  }
+
+MAKE_USHLL(8, 16, 8, uint16v8_t)
+MAKE_USHLL(16, 32, 4, uint32v4_t)
+MAKE_USHLL(32, 64, 2, uint64v2_t)
+
+#undef MAKE_USHLL
+
+#define MAKE_XTN(dst_bits, src_bits, lanes, dst_vec) \
+  DEF_SEM(XTN_##dst_bits, V128W dst, V128 dst_src, V128 src) { \
+    (void) dst_src; \
+    auto vec = UReadV##src_bits(src); \
+    dst_vec res = {}; \
+    _Pragma("unroll") for (size_t i = 0; i < lanes; ++i) { \
+      res.elems[i] = static_cast<uint##dst_bits##_t>( \
+          UExtractV##src_bits(vec, i)); \
+    } \
+    UWriteV##dst_bits(dst, res); \
+    return memory; \
+  } \
+  DEF_SEM(XTN2_##dst_bits, V128W dst, V128 dst_src, V128 src) { \
+    auto vec = UReadV##src_bits(src); \
+    auto old = UReadV##dst_bits(dst_src); \
+    auto res = old; \
+    _Pragma("unroll") for (size_t i = 0; i < lanes; ++i) { \
+      res.elems[lanes + i] = static_cast<uint##dst_bits##_t>( \
+          UExtractV##src_bits(vec, i)); \
+    } \
+    UWriteV##dst_bits(dst, res); \
+    return memory; \
+  }
+
+MAKE_XTN(8, 16, 8, uint8v8_t)
+MAKE_XTN(16, 32, 4, uint16v4_t)
+MAKE_XTN(32, 64, 2, uint32v2_t)
+
+#undef MAKE_XTN
+
+}  // namespace
+
+DEF_ISEL(SHL_ASIMDSHF_R_8B) = SHL_8<V64, uint8v8_t>;
+DEF_ISEL(SHL_ASIMDSHF_R_16B) = SHL_8<V128, uint8v16_t>;
+DEF_ISEL(SHL_ASIMDSHF_R_4H) = SHL_16<V64, uint16v4_t>;
+DEF_ISEL(SHL_ASIMDSHF_R_8H) = SHL_16<V128, uint16v8_t>;
+DEF_ISEL(SHL_ASIMDSHF_R_2S) = SHL_32<V64, uint32v2_t>;
+DEF_ISEL(SHL_ASIMDSHF_R_4S) = SHL_32<V128, uint32v4_t>;
+DEF_ISEL(SHL_ASIMDSHF_R_2D) = SHL_64<V128, uint64v2_t>;
+
+DEF_ISEL(USHR_ASIMDSHF_R_8B) = USHR_8<V64, uint8v8_t>;
+DEF_ISEL(USHR_ASIMDSHF_R_16B) = USHR_8<V128, uint8v16_t>;
+DEF_ISEL(USHR_ASIMDSHF_R_4H) = USHR_16<V64, uint16v4_t>;
+DEF_ISEL(USHR_ASIMDSHF_R_8H) = USHR_16<V128, uint16v8_t>;
+DEF_ISEL(USHR_ASIMDSHF_R_2S) = USHR_32<V64, uint32v2_t>;
+DEF_ISEL(USHR_ASIMDSHF_R_4S) = USHR_32<V128, uint32v4_t>;
+DEF_ISEL(USHR_ASIMDSHF_R_2D) = USHR_64<V128, uint64v2_t>;
+
+DEF_ISEL(USHL_ASIMDSAME_ONLY_8B) = USHL_8<V64, uint8v8_t>;
+DEF_ISEL(USHL_ASIMDSAME_ONLY_16B) = USHL_8<V128, uint8v16_t>;
+DEF_ISEL(USHL_ASIMDSAME_ONLY_4H) = USHL_16<V64, uint16v4_t>;
+DEF_ISEL(USHL_ASIMDSAME_ONLY_8H) = USHL_16<V128, uint16v8_t>;
+DEF_ISEL(USHL_ASIMDSAME_ONLY_2S) = USHL_32<V64, uint32v2_t>;
+DEF_ISEL(USHL_ASIMDSAME_ONLY_4S) = USHL_32<V128, uint32v4_t>;
+DEF_ISEL(USHL_ASIMDSAME_ONLY_2D) = USHL_64<V128, uint64v2_t>;
+
+DEF_ISEL(MLA_ASIMDSAME_ONLY_8B) = MLA_8<V64, uint8v8_t>;
+DEF_ISEL(MLA_ASIMDSAME_ONLY_16B) = MLA_8<V128, uint8v16_t>;
+DEF_ISEL(MLA_ASIMDSAME_ONLY_4H) = MLA_16<V64, uint16v4_t>;
+DEF_ISEL(MLA_ASIMDSAME_ONLY_8H) = MLA_16<V128, uint16v8_t>;
+DEF_ISEL(MLA_ASIMDSAME_ONLY_2S) = MLA_32<V64, uint32v2_t>;
+DEF_ISEL(MLA_ASIMDSAME_ONLY_4S) = MLA_32<V128, uint32v4_t>;
+DEF_ISEL(MLA_ASIMDSAME_ONLY_2D) = MLA_64<V128, uint64v2_t>;
+
+DEF_ISEL(REV64_ASIMDMISC_R_8B) = REV64_8<V64, uint8v8_t>;
+DEF_ISEL(REV64_ASIMDMISC_R_16B) = REV64_8<V128, uint8v16_t>;
+DEF_ISEL(REV64_ASIMDMISC_R_4H) = REV64_16<V64, uint16v4_t>;
+DEF_ISEL(REV64_ASIMDMISC_R_8H) = REV64_16<V128, uint16v8_t>;
+DEF_ISEL(REV64_ASIMDMISC_R_2S) = REV64_32<V64, uint32v2_t>;
+DEF_ISEL(REV64_ASIMDMISC_R_4S) = REV64_32<V128, uint32v4_t>;
+
+DEF_ISEL(USHLL_ASIMDSHF_L_8H) = USHLL_16;
+DEF_ISEL(USHLL_ASIMDSHF_L_4S) = USHLL_32;
+DEF_ISEL(USHLL_ASIMDSHF_L_2D) = USHLL_64;
+DEF_ISEL(USHLL2_ASIMDSHF_L_8H) = USHLL2_16;
+DEF_ISEL(USHLL2_ASIMDSHF_L_4S) = USHLL2_32;
+DEF_ISEL(USHLL2_ASIMDSHF_L_2D) = USHLL2_64;
+
+DEF_ISEL(XTN_ASIMDMISC_N_8B) = XTN_8;
+DEF_ISEL(XTN_ASIMDMISC_N_4H) = XTN_16;
+DEF_ISEL(XTN_ASIMDMISC_N_2S) = XTN_32;
+DEF_ISEL(XTN2_ASIMDMISC_N_8B) = XTN2_8;
+DEF_ISEL(XTN2_ASIMDMISC_N_4H) = XTN2_16;
+DEF_ISEL(XTN2_ASIMDMISC_N_2S) = XTN2_32;

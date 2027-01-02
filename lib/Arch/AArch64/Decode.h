@@ -7102,6 +7102,12 @@ bool TryDecodeLDCLRLB_32_MEMOP(const InstData &data, Instruction &inst);
 const char *InstNameToString(InstName iclass);
 const char *InstFormToString(InstForm iform);
 
+bool TryDecodeAdidSHL_ASIMDSHF_R(const InstData &data, Instruction &inst);
+bool TryDecodeAdidUSHLL_ASIMDSHF_L(const InstData &data, Instruction &inst);
+bool TryDecodeAdidXTN_ASIMDMISC_N(const InstData &data, Instruction &inst);
+bool TryDecodeAdidMLA_ASIMDSAME_ONLY(const InstData &data, Instruction &inst);
+bool TryDecodeAdidUSHL_ASIMDSAME_ONLY(const InstData &data, Instruction &inst);
+
 bool TryExtract(const uint8_t *bytes, InstData &data);
 bool TryDecode(const InstData &data, Instruction &inst);
 

@@ -11,6 +11,7 @@ import argparse
 import glob
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -38,6 +39,7 @@ NEON_CASES = [
     ("ushl_v18_4s_v2_4s_v18_4s", 0x10002DC90, "5244b26e"),
     ("mvni_v13_2s_1", 0x1000E7C00, "2d04002f"),
     ("bsl_v22_16b", 0x1000F5E70, "d61c676e"),
+    ("stp_q0_q1_sp", 0x100000F3C, "e00700ad"),
 ]
 
 
@@ -80,8 +82,11 @@ def run_case(lift, sem, arch, ea, hx, timeout=120):
             return False, "timeout", ""
         ir = pathlib.Path(out).read_text(encoding="utf-8", errors="replace") if os.path.exists(out) else ""
         defines = [ln for ln in ir.splitlines() if ln.startswith("define ")]
-        ok = r.returncode == 0 and bool(defines) and "define" in ir
+        err_calls = re.findall(r"(?:tail )?call [^@\n]*@__remill_error\(", ir)
+        ok = r.returncode == 0 and bool(defines) and "define" in ir and not err_calls
         diag = (r.stderr or r.stdout or "").strip().splitlines()
+        if err_calls:
+            diag = [f"__remill_error calls={len(err_calls)} (unsupported instruction)"] + diag
         tail = " | ".join(diag[-3:]) if diag else ""
         return ok, tail[:400], (defines[0][:160] if defines else "")
 

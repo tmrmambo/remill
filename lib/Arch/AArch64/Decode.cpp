@@ -14890,8 +14890,8 @@ bool TryDecodeLDEORLH_32_MEMOP(const InstData &, Instruction &) {
 //  30 x Q        0
 //  31 0
 // XTN{2}  <Vd>.<Tb>, <Vn>.<Ta>
-bool TryDecodeXTN_ASIMDMISC_N(const InstData &, Instruction &) {
-  return false;
+bool TryDecodeXTN_ASIMDMISC_N(const InstData &data, Instruction &inst) {
+  return TryDecodeAdidXTN_ASIMDMISC_N(data, inst);
 }
 
 // USQADD USQADD_asisdmisc_R:
@@ -22376,8 +22376,8 @@ bool TryDecodeSHL_ASISDSHF_R(const InstData &, Instruction &) {
 //  30 x Q        0
 //  31 0
 // SHL  <Vd>.<T>, <Vn>.<T>, #<shift>
-bool TryDecodeSHL_ASIMDSHF_R(const InstData &, Instruction &) {
-  return false;
+bool TryDecodeSHL_ASIMDSHF_R(const InstData &data, Instruction &inst) {
+  return TryDecodeAdidSHL_ASIMDSHF_R(data, inst);
 }
 
 // STADDB STADDB_32S_memop:
@@ -27849,8 +27849,8 @@ bool TryDecodeSTSETL_64S_MEMOP(const InstData &, Instruction &) {
 //  30 x Q        0
 //  31 0
 // MLA  <Vd>.<T>, <Vn>.<T>, <Vm>.<T>
-bool TryDecodeMLA_ASIMDSAME_ONLY(const InstData &, Instruction &) {
-  return false;
+bool TryDecodeMLA_ASIMDSAME_ONLY(const InstData &data, Instruction &inst) {
+  return TryDecodeAdidMLA_ASIMDSAME_ONLY(data, inst);
 }
 
 // LD3R LD3R_asisdlso_R3:
@@ -38945,8 +38945,8 @@ bool TryDecodeUSHL_ASISDSAME_ONLY(const InstData &, Instruction &) {
 //  30 x Q        0
 //  31 0
 // USHL  <Vd>.<T>, <Vn>.<T>, <Vm>.<T>
-bool TryDecodeUSHL_ASIMDSAME_ONLY(const InstData &, Instruction &) {
-  return false;
+bool TryDecodeUSHL_ASIMDSAME_ONLY(const InstData &data, Instruction &inst) {
+  return TryDecodeAdidUSHL_ASIMDSAME_ONLY(data, inst);
 }
 
 // FADDP FADDP_asisdpair_only_H:
@@ -39287,8 +39287,8 @@ bool TryDecodeUMLSL_ASIMDDIFF_L(const InstData &, Instruction &) {
 //  30 x Q        0
 //  31 0
 // USHLL{2}  <Vd>.<Ta>, <Vn>.<Tb>, #<shift>
-bool TryDecodeUSHLL_ASIMDSHF_L(const InstData &, Instruction &) {
-  return false;
+bool TryDecodeUSHLL_ASIMDSHF_L(const InstData &data, Instruction &inst) {
+  return TryDecodeAdidUSHLL_ASIMDSHF_L(data, inst);
 }
 
 // STLR STLR_SL64_ldstexcl:
