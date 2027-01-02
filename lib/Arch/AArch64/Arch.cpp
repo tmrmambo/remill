@@ -3786,15 +3786,6 @@ bool TryDecodeREV32_ASIMDMISC_R(const InstData &, Instruction &) {
   return false;
 }
 
-// REV64  <Vd>.<T>, <Vn>.<T>
-bool TryDecodeREV64_ASIMDMISC_R(const InstData &data, Instruction &inst) {
-  if (data.size == 3) {
-    return false;  // `if size == '11' then UnallocatedEncoding();`
-  }
-  AddArrangementSpecifier(inst, data.Q ? 128 : 64, 8UL << data.size);
-  return TryDecodeRdW_Rn(data, inst, data.Q ? kRegQ : kRegD);
-}
-
 static void AddQArrangementSpecifier(const InstData &data, Instruction &inst,
                                      const char *if_Q, const char *if_not_Q) {
   std::stringstream ss;
@@ -3833,6 +3824,15 @@ static void AddArrangementSpecifier(Instruction &inst, uint64_t total_size,
   ss << inst.function;
   ss << "_" << ArrangementSpecifier(total_size, element_size);
   inst.function = ss.str();
+}
+
+// REV64  <Vd>.<T>, <Vn>.<T>
+bool TryDecodeREV64_ASIMDMISC_R(const InstData &data, Instruction &inst) {
+  if (data.size == 3) {
+    return false;  // `if size == '11' then UnallocatedEncoding();`
+  }
+  AddArrangementSpecifier(inst, data.Q ? 128 : 64, 8UL << data.size);
+  return TryDecodeRdW_Rn(data, inst, data.Q ? kRegQ : kRegD);
 }
 
 // DUP  <Vd>.<T>, <R><n>
