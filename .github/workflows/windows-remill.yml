@@ -93,7 +93,7 @@ jobs:
           path: |
             dependencies/build
             dependencies/install
-          key: remill-win-deps-v1-${{ hashFiles('dependencies/**') }}
+          key: remill-win-deps-v2-${{ hashFiles('dependencies/CMakeLists.txt', 'dependencies/llvm.cmake', 'dependencies/superbuild.cmake', 'dependencies/xed.cmake', 'dependencies/XEDConfig.cmake.in', 'dependencies/sleigh_patches/**') }}
 
       - name: Configure dependencies (MSVC, external LLVM)
         shell: pwsh
@@ -124,7 +124,7 @@ jobs:
           path: |
             dependencies/build
             dependencies/install
-          key: remill-win-deps-v1-${{ hashFiles('dependencies/**') }}
+          key: remill-win-deps-v2-${{ hashFiles('dependencies/CMakeLists.txt', 'dependencies/llvm.cmake', 'dependencies/superbuild.cmake', 'dependencies/xed.cmake', 'dependencies/XEDConfig.cmake.in', 'dependencies/sleigh_patches/**') }}
 
       - name: Provision DIA SDK import library expected by LLVM's CMake exports
         shell: pwsh
